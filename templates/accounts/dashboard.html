@@ -1,0 +1,1612 @@
+{% load static %}
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .projection-matrix {
+      min-width: 920px;
+    }
+
+    .projection-matrix th,
+    .projection-matrix td {
+      vertical-align: middle;
+    }
+
+    .projection-matrix .sticky-col {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: #fff;
+    }
+
+    .projection-matrix thead .sticky-col {
+      z-index: 4;
+      background: #f8f9fa;
+    }
+
+    .projection-matrix .sticky-col-2 {
+      left: 150px;
+    }
+
+    .projection-matrix .sticky-col-3 {
+      left: 330px;
+    }
+
+    .projection-day-cell {
+      min-width: 120px;
+      height: 76px;
+    }
+
+    .projection-hour-value {
+      font-size: 1.05rem;
+    }
+  </style>
+</head>
+<body class="bg-light">
+  <main class="min-vh-100">
+    <div class="container-fluid min-vh-100 py-3 d-flex flex-column">
+      <header class="navbar navbar-expand-lg bg-white border rounded-2 shadow-sm px-3 mb-3">
+        <a class="d-flex align-items-center gap-2 text-dark text-decoration-none" href="{% url 'dashboard' %}">
+          <img src="{% static 'images/aisemilogo.png' %}" alt="Company logo" width="40" height="40" class="img-fluid">
+          <span>
+            <span class="d-block fw-bold">AiSemi Private Limited</span>
+            <span class="d-block small text-muted fw-normal">Automotive Safety | Industrial Safety</span>
+          </span>
+        </a>
+
+        <div class="ms-auto d-flex align-items-center gap-2">
+          <a href="#" class="btn btn-outline-primary btn-sm">Raise Ticket</a>
+          <a href="#" class="btn btn-outline-secondary btn-sm">Help</a>
+          <button class="btn btn-primary rounded-circle p-0 overflow-hidden" type="button" id="profilePhotoButton" aria-label="Upload profile photo">
+            {% if request.user.profile_photo %}
+              <img src="{{ request.user.profile_photo.url }}" alt="Profile photo" width="36" height="36" class="object-fit-cover">
+            {% else %}
+              <span class="badge rounded-circle text-bg-primary p-2">
+                {{ request.user.username|first|upper }}
+              </span>
+            {% endif %}
+          </button>
+          <a href="{% url 'logout' %}" class="btn btn-primary btn-sm">Logout</a>
+        </div>
+      </header>
+
+      <form method="post" id="profilePhotoForm">
+        {% csrf_token %}
+        <input type="file" id="profilePhotoInput" accept="image/*" class="d-none">
+        <input type="hidden" name="profile_photo_data" id="profilePhotoData">
+      </form>
+
+      <section class="bg-white border rounded-2 shadow-sm p-3 p-lg-4 mb-3">
+        <div class="row g-3">
+          <div class="col-12 col-sm-6 col-xl-3">
+            <div class="border rounded-2 bg-light p-3 h-100">
+              <div class="small text-muted">Emp ID</div>
+              <div class="fw-semibold">{{ request.user.formatted_empcode }}</div>
+            </div>
+          </div>
+          <div class="col-12 col-sm-6 col-xl-3">
+            <div class="border rounded-2 bg-light p-3 h-100">
+              <div class="small text-muted">Emp Name</div>
+              <div class="fw-semibold">{{ request.user.employee_name|default:request.user.username }}</div>
+            </div>
+          </div>
+          <div class="col-12 col-sm-6 col-xl-3">
+            <div class="border rounded-2 bg-light p-3 h-100">
+              <div class="small text-muted">Role</div>
+              <div class="fw-semibold text-capitalize">{{ role }}</div>
+            </div>
+          </div>
+          <div class="col-12 col-sm-6 col-xl-3">
+            <div class="border rounded-2 bg-light p-3 h-100">
+              <div class="small text-muted">Email</div>
+              <div class="fw-semibold text-truncate">{{ request.user.email|default:request.user.username }}</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="row g-3 flex-grow-1">
+        <aside class="col-12 col-lg-3 col-xl-2">
+          <nav class="bg-white border rounded-2 shadow-sm p-3 h-100" aria-label="Dashboard tabs">
+            <div class="d-grid gap-3">
+              {% for tab in dashboard_tabs %}
+              <a href="{% url 'dashboard' %}?menu={{ tab.key }}" class="btn {% if selected_menu == tab.key %}btn-primary{% else %}btn-outline-dark{% endif %}">
+                {{ tab.label }}
+              </a>
+              {% endfor %}
+            </div>
+          </nav>
+        </aside>
+
+        <div class="col-12 col-lg-9 col-xl-10">
+          <div class="bg-white border rounded-2 shadow-sm p-3 h-100 d-flex flex-column">
+            {% if not can_access_selected_menu %}
+              <div class="border rounded-2 flex-grow-1 d-flex align-items-center justify-content-center">
+                <div class="alert alert-warning mb-0 text-center" role="alert">
+                  You do not have access to this tab.
+                </div>
+              </div>
+            {% elif selected_menu == 'weekly-projection' and work_weeks %}
+              <nav class="border rounded-2 p-2 mb-3" aria-label="Work week navigation">
+                <div class="d-flex align-items-center gap-2">
+                  <button class="btn btn-outline-dark btn-sm flex-shrink-0" type="button" id="weekScrollBack" aria-label="Previous weeks">
+                    &lsaquo;
+                  </button>
+                  <div class="overflow-hidden flex-grow-1">
+                    <div class="d-flex flex-nowrap gap-2" id="workWeekList">
+                      {% for week in work_weeks %}
+                        {% if week.number > max_projection_week_number %}
+                          <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" disabled>
+                            {{ week.name }}
+                          </button>
+                        {% else %}
+                          <a href="{% url 'dashboard' %}?menu={{ selected_menu }}&week={{ week.number }}" class="btn btn-sm flex-shrink-0 {% if selected_week.id == week.id %}btn-primary{% else %}btn-outline-dark{% endif %}">
+                            {{ week.name }}
+                          </a>
+                        {% endif %}
+                      {% endfor %}
+                    </div>
+                  </div>
+                  <button class="btn btn-outline-dark btn-sm flex-shrink-0" type="button" id="weekScrollForward" aria-label="Next weeks">
+                    &rsaquo;
+                  </button>
+                </div>
+              </nav>
+
+              <div class="border rounded-2 flex-grow-1 p-3 overflow-hidden d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                  <h1 class="h5 mb-0">{{ selected_week.name }} Task Entry</h1>
+                  <div class="d-flex align-items-center gap-2">
+                    <span class="badge text-bg-secondary">Weekly Projection</span>
+                    <span class="badge {% if projection_week_is_editable %}text-bg-success{% else %}text-bg-secondary{% endif %}">
+                      {% if projection_week_is_editable %}Editable{% else %}View Only{% endif %}
+                    </span>
+                    <span class="badge {{ projection_review_summary.badge_class }}">{{ projection_review_summary.label }}</span>
+                    <span class="badge text-bg-info">Weekly Total: {{ weekly_hours_total|floatformat:2 }} / {{ adjusted_weekly_hour_limit|floatformat:2 }}</span>
+                    {% if approved_leave_days_for_week %}
+                      <span class="badge text-bg-success">Approved Leave: {{ approved_leave_days_for_week|floatformat:2 }} day(s)</span>
+                    {% endif %}
+                  </div>
+                </div>
+
+                {% if messages %}
+                  {% for message in messages %}
+                    <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %} py-2 fade show auto-dismiss-alert" role="alert">{{ message }}</div>
+                  {% endfor %}
+                {% endif %}
+
+                {% if approved_leave_day_names_for_projection %}
+                  <div class="alert alert-info py-2" role="alert">
+                    Approved leave day(s) hidden from this week: {{ approved_leave_day_names_for_projection|join:", " }}.
+                  </div>
+                {% endif %}
+
+                {% if projection_form.non_field_errors %}
+                  <div class="alert alert-danger py-2" role="alert">
+                    {% for error in projection_form.non_field_errors %}
+                      <div>{{ error }}</div>
+                    {% endfor %}
+                  </div>
+                {% endif %}
+
+                <div id="dailyHoursError" class="alert alert-danger py-2 d-none" role="alert"></div>
+                <div id="weeklyHoursError" class="alert alert-danger py-2 d-none" role="alert"></div>
+
+                {% if projection_week_is_editable %}
+                  <form method="post" class="row g-3 mb-3" id="projectionTaskForm">
+                    {% csrf_token %}
+                    {% if editing_entry %}
+                      <input type="hidden" name="update_projection_task" value="1">
+                      <input type="hidden" name="entry_id" value="{{ editing_entry.id }}">
+                    {% else %}
+                      <input type="hidden" name="add_projection_task" value="1">
+                    {% endif %}
+
+                    <div class="col-12 col-md-6 col-xl-2">
+                      <label for="{{ projection_form.day.id_for_label }}" class="form-label">{{ projection_form.day.label }}</label>
+                      {{ projection_form.day }}
+                      {% for error in projection_form.day.errors %}
+                        <div class="text-danger small">{{ error }}</div>
+                      {% endfor %}
+                    </div>
+
+                    <div class="col-12 col-md-6 col-xl-2">
+                      <label for="{{ projection_form.domain.id_for_label }}" class="form-label">{{ projection_form.domain.label }}</label>
+                      {{ projection_form.domain }}
+                      {% for error in projection_form.domain.errors %}
+                        <div class="text-danger small">{{ error }}</div>
+                      {% endfor %}
+                    </div>
+
+                    <div class="col-12 col-md-6 col-xl-3">
+                      <label for="{{ projection_form.task.id_for_label }}" class="form-label">{{ projection_form.task.label }}</label>
+                      {{ projection_form.task }}
+                      {% for error in projection_form.task.errors %}
+                        <div class="text-danger small">{{ error }}</div>
+                      {% endfor %}
+                    </div>
+
+                    <div class="col-12 col-md-6 col-xl-3">
+                      <label for="{{ projection_form.subtask.id_for_label }}" class="form-label">{{ projection_form.subtask.label }}</label>
+                      {{ projection_form.subtask }}
+                      {% for error in projection_form.subtask.errors %}
+                        <div class="text-danger small">{{ error }}</div>
+                      {% endfor %}
+                    </div>
+
+                    <div class="col-12 col-md-6 col-xl-2">
+                      <label for="{{ projection_form.hours.id_for_label }}" class="form-label">{{ projection_form.hours.label }}</label>
+                      {{ projection_form.hours }}
+                      {% for error in projection_form.hours.errors %}
+                        <div class="text-danger small">{{ error }}</div>
+                      {% endfor %}
+                    </div>
+
+                    <div class="col-12">
+                      <button type="submit" class="btn btn-primary">
+                        {% if editing_entry %}Update Task{% else %}Add Task{% endif %}
+                      </button>
+                      {% if editing_entry %}
+                        <a href="{% url 'dashboard' %}?menu=weekly-projection&week={{ selected_week.number }}" class="btn btn-outline-secondary ms-2">Cancel</a>
+                      {% endif %}
+                    </div>
+                  </form>
+                {% else %}
+                  <div class="alert alert-secondary py-2" role="alert">Weekly projection is editable from the previous week Tuesday through the selected week Monday. Outside that window it is view-only.</div>
+                {% endif %}
+
+                <div class="table-responsive flex-grow-1 overflow-auto border rounded-2">
+                  <table class="table table-bordered table-hover align-middle mb-0 projection-matrix">
+                    <thead class="table-light">
+                      <tr>
+                        <th scope="col" class="sticky-col" style="width: 150px;">Domain</th>
+                        <th scope="col" class="sticky-col sticky-col-2" style="width: 180px;">Task</th>
+                        <th scope="col" class="sticky-col sticky-col-3" style="width: 220px;">Subtask</th>
+                        {% for day in projection_day_columns %}
+                          <th scope="col" class="text-center">{{ day }}</th>
+                        {% endfor %}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for row in projection_matrix_rows %}
+                        <tr>
+                          <td class="sticky-col fw-semibold">{{ row.domain.name }}</td>
+                          <td class="sticky-col sticky-col-2">{{ row.task.name }}</td>
+                          <td class="sticky-col sticky-col-3">{{ row.subtask.name }}</td>
+                          {% for cell in row.cells %}
+                            <td class="text-center projection-day-cell">
+                              {% if cell.entry %}
+                                <div class="projection-hour-value fw-semibold">{{ cell.entry.hours|floatformat:2 }}</div>
+                                {% if cell.entry.review_status == 'approved' %}
+                                  <span class="badge text-bg-success mt-2">Approved</span>
+                                {% elif cell.entry.review_status == 'rejected' %}
+                                  <span class="badge text-bg-danger mt-2">Rejected</span>
+                                {% else %}
+                                  <span class="badge text-bg-warning mt-2">Pending</span>
+                                {% endif %}
+                                {% if projection_week_is_editable and cell.entry.review_status != 'approved' %}
+                                  <div class="d-flex justify-content-center gap-1 mt-2">
+                                    <a href="{% url 'dashboard' %}?menu=weekly-projection&week={{ selected_week.number }}&edit={{ cell.entry.id }}" class="btn btn-sm btn-outline-primary">Edit</a>
+                                    <form method="post">
+                                      {% csrf_token %}
+                                      <input type="hidden" name="delete_projection_task" value="1">
+                                      <input type="hidden" name="entry_id" value="{{ cell.entry.id }}">
+                                      <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                    </form>
+                                  </div>
+                                {% endif %}
+                              {% else %}
+                                <span class="text-muted">0</span>
+                              {% endif %}
+                            </td>
+                          {% endfor %}
+                        </tr>
+                      {% empty %}
+                        <tr>
+                          <td colspan="{{ projection_day_columns|length|add:3 }}" class="text-muted">No tasks added for this week.</td>
+                        </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+
+                </div>
+              </div>
+            {% elif selected_menu == 'timesheet' %}
+              <div class="border rounded-2 flex-grow-1 p-3 d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                  <h1 class="h5 mb-0">Timesheet</h1>
+                  <span class="badge {% if timesheet_can_manage %}text-bg-primary{% else %}text-bg-secondary{% endif %}">
+                    {% if timesheet_can_manage %}Manager Approval{% else %}View Only{% endif %}
+                  </span>
+                </div>
+
+                {% if messages %}
+                  {% for message in messages %}
+                    <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %} py-2 fade show auto-dismiss-alert" role="alert">{{ message }}</div>
+                  {% endfor %}
+                {% endif %}
+
+                {% if work_weeks %}
+                  <nav class="border rounded-2 p-2 mb-3" aria-label="Timesheet work week navigation">
+                    <div class="d-flex align-items-center gap-2">
+                      <button class="btn btn-outline-dark btn-sm flex-shrink-0" type="button" id="timesheetWeekScrollBack" aria-label="Previous weeks">
+                        &lsaquo;
+                      </button>
+                      <div class="overflow-hidden flex-grow-1">
+                        <div class="d-flex flex-nowrap gap-2" id="timesheetWorkWeekList">
+                          {% for week in work_weeks %}
+                            <a href="{% url 'dashboard' %}?menu=timesheet&week={{ week.number }}" class="btn btn-sm flex-shrink-0 {% if selected_week.id == week.id %}btn-primary{% else %}btn-outline-dark{% endif %}">
+                              {{ week.name }}
+                            </a>
+                          {% endfor %}
+                        </div>
+                      </div>
+                      <button class="btn btn-outline-dark btn-sm flex-shrink-0" type="button" id="timesheetWeekScrollForward" aria-label="Next weeks">
+                        &rsaquo;
+                      </button>
+                    </div>
+                  </nav>
+                {% endif %}
+
+                <div class="table-responsive border rounded-2">
+                  <table class="table table-bordered table-hover align-middle mb-0">
+                    <thead class="table-light">
+                      <tr>
+                        {% if timesheet_show_employee_fields %}
+                          <th scope="col">Emp ID</th>
+                          <th scope="col">Employee Name</th>
+                        {% endif %}
+                        <th scope="col">Date</th>
+                        <th scope="col">Check-In Time</th>
+                        <th scope="col">Check-Out Time</th>
+                        <th scope="col">Total Working Hours</th>
+                        <th scope="col">Timesheet Status</th>
+                        {% if timesheet_can_manage %}
+                          <th scope="col">Action</th>
+                        {% endif %}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% if timesheet_page %}
+                        {% for record in timesheet_page.object_list %}
+                          <tr>
+                            {% if timesheet_show_employee_fields %}
+                              <td>{{ record.user.formatted_empcode }}</td>
+                              <td>{{ record.user.employee_name|default:record.user.username }}</td>
+                            {% endif %}
+                            <td>{{ record.date }}</td>
+                            {% if timesheet_can_manage and timesheet_editing_id == record.id %}
+                              <td>
+                                <input type="time" name="check_in" form="timesheetForm{{ record.id }}" class="form-control form-control-sm" value="{{ record.check_in|time:'H:i' }}">
+                              </td>
+                              <td>
+                                <input type="time" name="check_out" form="timesheetForm{{ record.id }}" class="form-control form-control-sm" value="{{ record.check_out|time:'H:i' }}">
+                              </td>
+                              <td>
+                                <input type="number" name="total_hours" form="timesheetForm{{ record.id }}" class="form-control form-control-sm" min="0" max="24" step="0.01" value="{{ record.total_hours }}">
+                              </td>
+                            {% else %}
+                              <td>{{ record.check_in|default:"-" }}</td>
+                              <td>{{ record.check_out|default:"-" }}</td>
+                              <td>{{ record.total_hours }}</td>
+                            {% endif %}
+                            <td>
+                              <span class="badge {% if record.status == 'approved' %}text-bg-success{% elif record.status == 'rejected' %}text-bg-danger{% else %}text-bg-warning{% endif %}">
+                                {{ record.get_status_display }}
+                              </span>
+                            </td>
+                            {% if timesheet_can_manage %}
+                              <td>
+                                <form method="post" id="timesheetForm{{ record.id }}" class="d-flex gap-2">
+                                  {% csrf_token %}
+                                  <input type="hidden" name="timesheet_id" value="{{ record.id }}">
+                                  {% if timesheet_editing_id == record.id %}
+                                    <button type="submit" name="timesheet_action" value="update" class="btn btn-sm btn-outline-primary">Save</button>
+                                    <a href="{% url 'dashboard' %}?menu=timesheet&week={{ selected_week.number }}" class="btn btn-sm btn-outline-secondary">Cancel</a>
+                                  {% else %}
+                                    <a href="{% url 'dashboard' %}?menu=timesheet&week={{ selected_week.number }}&ts_edit={{ record.id }}" class="btn btn-sm btn-outline-primary">Edit</a>
+                                  {% endif %}
+                                  <button type="submit" name="timesheet_action" value="approved" class="btn btn-sm btn-success">Approve</button>
+                                  <button type="submit" name="timesheet_action" value="rejected" class="btn btn-sm btn-outline-danger">Reject</button>
+                                </form>
+                              </td>
+                            {% endif %}
+                          </tr>
+                        {% empty %}
+                          <tr>
+                            <td colspan="{{ timesheet_column_count }}" class="text-muted">No timesheet records available.</td>
+                          </tr>
+                        {% endfor %}
+                      {% else %}
+                        <tr>
+                          <td colspan="{{ timesheet_column_count }}" class="text-muted">No timesheet records available.</td>
+                        </tr>
+                      {% endif %}
+                    </tbody>
+                  </table>
+                </div>
+
+                {% if timesheet_page and timesheet_page.paginator.num_pages > 1 %}
+                  <nav class="mt-3" aria-label="Timesheet pagination">
+                    <ul class="pagination pagination-sm mb-0">
+                      {% if timesheet_page.has_previous %}
+                        <li class="page-item">
+                          <a class="page-link" href="?menu=timesheet&week={{ selected_week.number }}&ts_employee={{ timesheet_employee }}&ts_date={{ timesheet_date }}&ts_status={{ timesheet_status }}&ts_search={{ timesheet_query }}&ts_page={{ timesheet_page.previous_page_number }}">Previous</a>
+                        </li>
+                      {% endif %}
+                      <li class="page-item active">
+                        <span class="page-link">{{ timesheet_page.number }} / {{ timesheet_page.paginator.num_pages }}</span>
+                      </li>
+                      {% if timesheet_page.has_next %}
+                        <li class="page-item">
+                          <a class="page-link" href="?menu=timesheet&week={{ selected_week.number }}&ts_employee={{ timesheet_employee }}&ts_date={{ timesheet_date }}&ts_status={{ timesheet_status }}&ts_search={{ timesheet_query }}&ts_page={{ timesheet_page.next_page_number }}">Next</a>
+                        </li>
+                      {% endif %}
+                    </ul>
+                  </nav>
+                {% endif %}
+              </div>
+            {% elif selected_menu == 'leaves' %}
+              <div class="border rounded-2 flex-grow-1 p-3 d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                  <h1 class="h5 mb-0">Leave Tracking</h1>
+                  <span class="badge text-bg-secondary">View Only After Submission</span>
+                </div>
+
+                {% if messages %}
+                  {% for message in messages %}
+                    <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %} py-2 fade show auto-dismiss-alert" role="alert">{{ message }}</div>
+                  {% endfor %}
+                {% endif %}
+
+                {% if work_weeks %}
+                  <nav class="border rounded-2 p-2 mb-3" aria-label="Leave work week navigation">
+                    <div class="d-flex align-items-center gap-2">
+                      <button class="btn btn-outline-dark btn-sm flex-shrink-0" type="button" id="leaveWeekScrollBack" aria-label="Previous weeks">
+                        &lsaquo;
+                      </button>
+                      <div class="overflow-hidden flex-grow-1">
+                        <div class="d-flex flex-nowrap gap-2" id="leaveWorkWeekList">
+                          {% for week in work_weeks %}
+                            <a href="{% url 'dashboard' %}?menu=leaves&week={{ week.number }}" class="btn btn-sm flex-shrink-0 {% if selected_week.id == week.id %}btn-primary{% else %}btn-outline-dark{% endif %}">
+                              {{ week.name }}
+                            </a>
+                          {% endfor %}
+                        </div>
+                      </div>
+                      <button class="btn btn-outline-dark btn-sm flex-shrink-0" type="button" id="leaveWeekScrollForward" aria-label="Next weeks">
+                        &rsaquo;
+                      </button>
+                    </div>
+                  </nav>
+                {% endif %}
+
+                <div class="row g-3 mb-3">
+                  <div class="col-12 col-md-4">
+                    <div class="border rounded-2 bg-light p-3">
+                      <div class="small text-muted">Total Leaves</div>
+                      <div class="h5 mb-0">{{ total_leaves }}</div>
+                    </div>
+                  </div>
+                  <div class="col-12 col-md-4">
+                    <div class="border rounded-2 bg-light p-3">
+                      <div class="small text-muted">Available Leaves</div>
+                      <div class="h5 mb-0">{{ available_leaves }}</div>
+                    </div>
+                  </div>
+                  <div class="col-12 col-md-4">
+                    <div class="border rounded-2 bg-light p-3">
+                      <div class="small text-muted">Availed Leaves</div>
+                      <div class="h5 mb-0">{{ availed_leaves }}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <form method="post" class="row g-3 mb-3" id="leaveRequestForm">
+                  {% csrf_token %}
+                  <input type="hidden" name="submit_leave_request" value="1">
+                  <div class="col-12 col-md-3">
+                    <label for="leaveDateFrom" class="form-label">Leave Date From</label>
+                    <input type="date" id="leaveDateFrom" name="leave_date_from" class="form-control" required>
+                  </div>
+                  <div class="col-12 col-md-3">
+                    <label for="leaveDateTo" class="form-label">Leave Date To</label>
+                    <input type="date" id="leaveDateTo" name="leave_date_to" class="form-control" required>
+                  </div>
+                  <div class="col-12 col-md-2">
+                    <label for="leaveType" class="form-label">Leave Type</label>
+                    <select id="leaveType" name="leave_type" class="form-select" required>
+                      <option value="">Select leave type</option>
+                      <option value="casual">Casual Leave</option>
+                      <option value="sick">Sick Leave</option>
+                      <option value="earned">Earned Leave</option>
+                      <option value="lop">Loss of Pay</option>
+                    </select>
+                  </div>
+                  <div class="col-12 col-md-2">
+                    <label for="leaveDuration" class="form-label">Total Leaves</label>
+                    <input type="number" id="leaveDuration" class="form-control" min="1" max="5" step="1" readonly>
+                  </div>
+                  <div class="col-12 col-md-2">
+                    <label for="leaveReason" class="form-label">Leave Reason</label>
+                    <textarea id="leaveReason" name="leave_reason" class="form-control" rows="3" required></textarea>
+                  </div>
+                  <div class="col-12">
+                    <button type="submit" class="btn btn-primary">Submit Leave Request</button>
+                  </div>
+                </form>
+
+                <div class="table-responsive border rounded-2">
+                  <table class="table table-bordered table-hover align-middle mb-0">
+                    <thead class="table-light">
+                      <tr>
+                        <th scope="col">Leave Date</th>
+                        <th scope="col">Leave Type</th>
+                        <th scope="col">Duration</th>
+                        <th scope="col">Reason</th>
+                        <th scope="col">Manager Approval Status</th>
+                        <th scope="col">HR Approval Status</th>
+                        <th scope="col">Final Status</th>
+                        <th scope="col">Requested Date</th>
+                        <th scope="col">Manager Remarks</th>
+                        <th scope="col">HR Remarks</th>
+                        <th scope="col">History</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for leave in leave_requests %}
+                        <tr>
+                          <td>{{ leave.leave_date }}{% if leave.leave_to_date and leave.leave_to_date != leave.leave_date %} to {{ leave.leave_to_date }}{% endif %}</td>
+                          <td>{{ leave.get_leave_type_display }}</td>
+                          <td>{{ leave.leave_duration }}</td>
+                          <td>{{ leave.leave_reason }}</td>
+                          <td>
+                            <span class="badge {% if leave.status == 'manager_rejected' %}text-bg-danger{% elif leave.manager_approved_by %}text-bg-success{% else %}text-bg-warning{% endif %}">
+                              {% if leave.status == 'manager_rejected' %}Manager Rejected{% elif leave.manager_approved_by %}Manager Approved{% else %}Pending Manager Approval{% endif %}
+                            </span>
+                          </td>
+                          <td>
+                            <span class="badge {% if leave.status == 'rejected' %}text-bg-danger{% elif leave.status == 'fully_approved' %}text-bg-success{% elif leave.status == 'pending_hr_approval' %}text-bg-warning{% else %}text-bg-secondary{% endif %}">
+                              {% if leave.status == 'rejected' %}HR Rejected{% elif leave.status == 'fully_approved' %}HR Approved{% elif leave.status == 'pending_hr_approval' %}Pending HR Approval{% else %}Not Sent to HR{% endif %}
+                            </span>
+                          </td>
+                          <td>
+                            <span class="badge {% if leave.status == 'fully_approved' %}text-bg-success{% elif leave.status == 'manager_rejected' or leave.status == 'rejected' %}text-bg-danger{% elif leave.status == 'pending_hr_approval' or leave.status == 'manager_approved' %}text-bg-info{% else %}text-bg-warning{% endif %}">
+                              {{ leave.get_status_display }}
+                            </span>
+                          </td>
+                          <td>{{ leave.created_at }}</td>
+                          <td>{{ leave.manager_remarks|default:"-" }}</td>
+                          <td>{{ leave.hr_remarks|default:"-" }}</td>
+                          <td>
+                            {% for audit in leave.audit_logs.all %}
+                              <div class="small text-muted">{{ audit.get_action_display }} - {{ audit.new_status_display }}</div>
+                            {% empty %}
+                              <span class="text-muted">-</span>
+                            {% endfor %}
+                          </td>
+                        </tr>
+                      {% empty %}
+                        <tr>
+                          <td colspan="11" class="text-muted">No leave requests submitted.</td>
+                        </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            {% elif selected_menu == 'coordinator' %}
+              <div class="border rounded-2 flex-grow-1 p-3 overflow-hidden d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                  <h1 class="h5 mb-0">Coordinator Dashboard</h1>
+                </div>
+
+                {% if messages %}
+                  {% for message in messages %}
+                    <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %} py-2 fade show auto-dismiss-alert" role="alert">{{ message }}</div>
+                  {% endfor %}
+                {% endif %}
+
+                {% if work_weeks %}
+                  <nav class="border rounded-2 p-2 mb-3" aria-label="Coordinator work week navigation">
+                    <div class="d-flex align-items-center gap-2">
+                      <button class="btn btn-outline-dark btn-sm flex-shrink-0" type="button" id="coordinatorWeekScrollBack" aria-label="Previous weeks">
+                        &lsaquo;
+                      </button>
+                      <div class="overflow-hidden flex-grow-1">
+                        <div class="d-flex flex-nowrap gap-2" id="coordinatorWorkWeekList">
+                          {% for week in work_weeks %}
+                            <a href="{% url 'dashboard' %}?menu=coordinator{% if selected_employee %}&employee={{ selected_employee.id }}{% endif %}&week={{ week.number }}" class="btn btn-sm flex-shrink-0 {% if selected_week.id == week.id %}btn-primary{% else %}btn-outline-dark{% endif %}">
+                              {{ week.name }}
+                            </a>
+                          {% endfor %}
+                        </div>
+                      </div>
+                      <button class="btn btn-outline-dark btn-sm flex-shrink-0" type="button" id="coordinatorWeekScrollForward" aria-label="Next weeks">
+                        &rsaquo;
+                      </button>
+                    </div>
+                  </nav>
+                {% endif %}
+
+                <div class="table-responsive mb-3 overflow-auto" style="max-height: 180px;">
+                  <table class="table table-bordered table-hover align-middle mb-0">
+                    <thead class="table-light">
+                      <tr>
+                        <th scope="col">Emp ID</th>
+                        <th scope="col">Employee</th>
+                        <th scope="col">Email</th>
+                        <th scope="col">View</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for employee in assigned_employees %}
+                        <tr>
+                          <td>{{ employee.formatted_empcode }}</td>
+                          <td>{{ employee.employee_name|default:employee.username }}</td>
+                          <td>{{ employee.email|default:employee.username }}</td>
+                          <td>
+                            <div class="d-flex gap-2">
+                              <a href="{% url 'dashboard' %}?menu=coordinator&employee={{ employee.id }}" class="btn btn-sm {% if selected_employee.id == employee.id %}btn-primary{% else %}btn-outline-primary{% endif %}">
+                                View
+                              </a>
+                              <form method="post">
+                                {% csrf_token %}
+                                <input type="hidden" name="bulk_approve_projection_tasks" value="1">
+                                <input type="hidden" name="employee_id" value="{{ employee.id }}">
+                                <button type="submit" class="btn btn-sm btn-outline-warning">
+                                  Pending Approval
+                                </button>
+                              </form>
+                            </div>
+                          </td>
+                        </tr>
+                      {% empty %}
+                        <tr>
+                          <td colspan="4" class="text-muted">No employees assigned to this coordinator.</td>
+                        </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div class="flex-grow-1">
+                  {% if selected_employee %}
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                      <h2 class="h6 mb-0">{{ selected_employee.employee_name|default:selected_employee.username }} - {{ selected_week.name }} Weekly Projection</h2>
+                      <span class="badge text-bg-secondary">{{ selected_employee.email|default:selected_employee.username }}</span>
+                    </div>
+                  {% endif %}
+
+                  {% if coordinator_editing_entry %}
+                    {% if coordinator_entry_form.non_field_errors %}
+                      <div class="alert alert-danger py-2" role="alert">
+                        {% for error in coordinator_entry_form.non_field_errors %}
+                          <div>{{ error }}</div>
+                        {% endfor %}
+                      </div>
+                    {% endif %}
+
+                    <form method="post" class="row g-3 mb-3">
+                      {% csrf_token %}
+                      <input type="hidden" name="update_coordinator_task" value="1">
+                      <input type="hidden" name="entry_id" value="{{ coordinator_editing_entry.id }}">
+
+                      <div class="col-12 col-md-6 col-xl-2">
+                        <label for="{{ coordinator_entry_form.day.id_for_label }}" class="form-label">{{ coordinator_entry_form.day.label }}</label>
+                        {{ coordinator_entry_form.day }}
+                      </div>
+                      <div class="col-12 col-md-6 col-xl-2">
+                        <label for="{{ coordinator_entry_form.domain.id_for_label }}" class="form-label">{{ coordinator_entry_form.domain.label }}</label>
+                        {{ coordinator_entry_form.domain }}
+                      </div>
+                      <div class="col-12 col-md-6 col-xl-3">
+                        <label for="{{ coordinator_entry_form.task.id_for_label }}" class="form-label">{{ coordinator_entry_form.task.label }}</label>
+                        {{ coordinator_entry_form.task }}
+                      </div>
+                      <div class="col-12 col-md-6 col-xl-3">
+                        <label for="{{ coordinator_entry_form.subtask.id_for_label }}" class="form-label">{{ coordinator_entry_form.subtask.label }}</label>
+                        {{ coordinator_entry_form.subtask }}
+                      </div>
+                      <div class="col-12 col-md-6 col-xl-2">
+                        <label for="{{ coordinator_entry_form.hours.id_for_label }}" class="form-label">{{ coordinator_entry_form.hours.label }}</label>
+                        {{ coordinator_entry_form.hours }}
+                      </div>
+                      <div class="col-12">
+                        <button type="submit" class="btn btn-primary">Update Task</button>
+                        <a href="{% url 'dashboard' %}?menu=coordinator&employee={{ selected_employee.id }}&week={{ selected_week.number }}" class="btn btn-outline-secondary ms-2">Cancel</a>
+                      </div>
+                    </form>
+                  {% endif %}
+
+                  <div class="table-responsive border rounded-2 mb-3">
+                    <table class="table table-bordered table-hover align-middle mb-0 projection-matrix">
+                      <thead class="table-light">
+                        <tr>
+                          <th scope="col" class="sticky-col" style="width: 150px;">Domain</th>
+                          <th scope="col" class="sticky-col sticky-col-2" style="width: 180px;">Task</th>
+                          <th scope="col" class="sticky-col sticky-col-3" style="width: 220px;">Subtask</th>
+                          {% for day in coordinator_projection_day_columns %}
+                            <th scope="col" class="text-center">{{ day }}</th>
+                          {% endfor %}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {% if selected_employee %}
+                          {% for row in coordinator_projection_matrix_rows %}
+                            <tr>
+                              <td class="sticky-col fw-semibold">{{ row.domain.name }}</td>
+                              <td class="sticky-col sticky-col-2">{{ row.task.name }}</td>
+                              <td class="sticky-col sticky-col-3">{{ row.subtask.name }}</td>
+                              {% for cell in row.cells %}
+                                <td class="text-center projection-day-cell">
+                                  {% if cell.entry %}
+                                    <div class="projection-hour-value fw-semibold">{{ cell.entry.hours|floatformat:2 }}</div>
+                                    {% if cell.entry.review_status == 'approved' %}
+                                      <span class="badge text-bg-success mt-2">Approved</span>
+                                    {% elif cell.entry.review_status == 'rejected' %}
+                                      <span class="badge text-bg-danger mt-2">Rejected</span>
+                                    {% else %}
+                                      <span class="badge text-bg-warning mt-2">Pending</span>
+                                    {% endif %}
+
+                                    {% if cell.entry.review_status == 'approved' %}
+                                      <button type="button" class="btn btn-sm btn-outline-secondary mt-2" disabled>View Only</button>
+                                    {% elif cell.entry.id in coordinator_action_entry_ids %}
+                                      <form method="post" id="coordinatorVisibleEntryForm{{ cell.entry.id }}" class="mt-2">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="entry_id" value="{{ cell.entry.id }}">
+                                        <input type="number" name="coordinator_percentage" class="form-control form-control-sm mb-2" min="0" max="100" step="0.01" value="{{ cell.entry.coordinator_percentage|default_if_none:'' }}" placeholder="%">
+                                        <div class="d-grid gap-1">
+                                          <div class="d-flex justify-content-center gap-1">
+                                            {% if cell.entry.review_status != 'approved' %}
+                                              <button type="submit" name="coordinator_entry_action" value="approved" class="btn btn-sm btn-success">Approve</button>
+                                            {% endif %}
+                                            {% if cell.entry.review_status != 'rejected' %}
+                                              <button type="submit" name="coordinator_entry_action" value="rejected" class="btn btn-sm btn-outline-danger">Reject</button>
+                                            {% endif %}
+                                          </div>
+                                          <div class="d-flex justify-content-center gap-1">
+                                            <a href="{% url 'dashboard' %}?menu=coordinator&employee={{ selected_employee.id }}&week={{ selected_week.number }}&coord_edit={{ cell.entry.id }}" class="btn btn-sm btn-outline-primary">Edit</a>
+                                            <button type="submit" name="coordinator_entry_action" value="delete" class="btn btn-sm btn-outline-danger">Delete</button>
+                                          </div>
+                                        </div>
+                                      </form>
+                                    {% else %}
+                                      <button type="button" class="btn btn-sm btn-outline-secondary mt-2" disabled>View Only</button>
+                                    {% endif %}
+                                  {% else %}
+                                    <span class="text-muted">0</span>
+                                  {% endif %}
+                                </td>
+                              {% endfor %}
+                            </tr>
+                          {% empty %}
+                            <tr>
+                              <td colspan="{{ coordinator_projection_day_columns|length|add:3 }}" class="text-muted">No weekly projection entries found for this employee and week.</td>
+                            </tr>
+                          {% endfor %}
+                        {% else %}
+                          <tr>
+                            <td colspan="8" class="text-muted">Click View for an employee to see weekly projection details.</td>
+                          </tr>
+                        {% endif %}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="table-responsive border rounded-2">
+                    <table class="table table-bordered table-hover align-middle mb-0">
+                      <thead class="table-light">
+                        <tr>
+                          <th scope="col">Date</th>
+                          <th scope="col">Check-In Time</th>
+                          <th scope="col">Check-Out Time</th>
+                          <th scope="col">Total Working Hours</th>
+                          <th scope="col">Timesheet Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {% if selected_employee %}
+                          {% for record in selected_employee_timesheet_records %}
+                            <tr>
+                              <td>{{ record.date }}</td>
+                              <td>{{ record.check_in|default:"-" }}</td>
+                              <td>{{ record.check_out|default:"-" }}</td>
+                              <td>{{ record.total_hours }}</td>
+                              <td>
+                                <span class="badge {% if record.status == 'approved' %}text-bg-success{% elif record.status == 'rejected' %}text-bg-danger{% else %}text-bg-warning{% endif %}">
+                                  {{ record.get_status_display }}
+                                </span>
+                              </td>
+                            </tr>
+                          {% empty %}
+                            <tr>
+                              <td colspan="5" class="text-muted">No timesheet records found for this employee and week.</td>
+                            </tr>
+                          {% endfor %}
+                        {% else %}
+                          <tr>
+                            <td colspan="5" class="text-muted">Click View for an employee to see week-wise timesheet.</td>
+                          </tr>
+                        {% endif %}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            {% elif selected_menu == 'manager' %}
+              <div class="border rounded-2 flex-grow-1 p-3 d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                  <h1 class="h5 mb-0">Manager Dashboard</h1>
+                </div>
+
+                {% if messages %}
+                  {% for message in messages %}
+                    <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %} py-2 fade show auto-dismiss-alert" role="alert">{{ message }}</div>
+                  {% endfor %}
+                {% endif %}
+
+                {% if work_weeks %}
+                  <nav class="border rounded-2 p-2 mb-3" aria-label="Manager leave work week navigation">
+                    <div class="d-flex align-items-center gap-2">
+                      <button class="btn btn-outline-dark btn-sm flex-shrink-0" type="button" id="managerLeaveWeekScrollBack" aria-label="Previous weeks">
+                        &lsaquo;
+                      </button>
+                      <div class="overflow-hidden flex-grow-1">
+                        <div class="d-flex flex-nowrap gap-2" id="managerLeaveWorkWeekList">
+                          {% for week in work_weeks %}
+                            <a href="{% url 'dashboard' %}?menu=manager&week={{ week.number }}" class="btn btn-sm flex-shrink-0 {% if selected_week.id == week.id %}btn-primary{% elif current_week_number == week.number %}btn-outline-primary{% else %}btn-outline-dark{% endif %}">
+                              {{ week.name }}
+                            </a>
+                          {% endfor %}
+                        </div>
+                      </div>
+                      <button class="btn btn-outline-dark btn-sm flex-shrink-0" type="button" id="managerLeaveWeekScrollForward" aria-label="Next weeks">
+                        &rsaquo;
+                      </button>
+                    </div>
+                  </nav>
+                {% endif %}
+
+                <div class="table-responsive border rounded-2 mb-3 overflow-auto" style="max-height: 260px;">
+                  <table class="table table-bordered table-hover align-middle mb-0">
+                    <thead class="table-light">
+                      <tr>
+                        <th scope="col">Emp ID</th>
+                        <th scope="col">Employee</th>
+                        <th scope="col">Role</th>
+                        <th scope="col">Email</th>
+                        <th scope="col">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for employee in manager_employees %}
+                        <tr>
+                          <td>{{ employee.formatted_empcode }}</td>
+                          <td>{{ employee.employee_name|default:employee.username }}</td>
+                          <td class="text-capitalize">{{ employee.role }}</td>
+                          <td>{{ employee.email|default:employee.username }}</td>
+                          <td>
+                            <div class="d-flex gap-2">
+                              <a href="{% url 'dashboard' %}?menu=manager&week={{ selected_week.number }}&manager_employee={{ employee.id }}" class="btn btn-sm {% if selected_manager_employee.id == employee.id %}btn-primary{% else %}btn-outline-primary{% endif %}">
+                                View
+                              </a>
+                              <form method="post">
+                                {% csrf_token %}
+                                <input type="hidden" name="bulk_approve_manager_timesheets" value="1">
+                                <input type="hidden" name="employee_id" value="{{ employee.id }}">
+                                <button type="submit" class="btn btn-sm btn-outline-success">Pending Approvals</button>
+                              </form>
+                            </div>
+                          </td>
+                        </tr>
+                      {% empty %}
+                        <tr>
+                          <td colspan="5" class="text-muted">No employees found.</td>
+                        </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+
+                {% if selected_manager_employee %}
+                  <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h2 class="h6 mb-0">{{ selected_manager_employee.employee_name|default:selected_manager_employee.username }} - {{ selected_week.name }}</h2>
+                    <span class="badge text-bg-secondary">{{ selected_manager_employee.email|default:selected_manager_employee.username }}</span>
+                  </div>
+
+                  <h3 class="h6 mt-2 mb-2">Timesheet</h3>
+                  <div class="table-responsive border rounded-2 mb-3">
+                    <table class="table table-bordered table-hover align-middle mb-0">
+                      <thead class="table-light">
+                        <tr>
+                          <th scope="col">Date</th>
+                          <th scope="col">Check-In Time</th>
+                          <th scope="col">Check-Out Time</th>
+                          <th scope="col">Total Working Hours</th>
+                          <th scope="col">Status</th>
+                          <th scope="col">Action</th>
+                          <th scope="col">Approval</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {% for record in manager_employee_timesheet_records %}
+                          <tr>
+                            <td>{{ record.date }}</td>
+                            {% if manager_timesheet_editing_id == record.id %}
+                              <td>
+                                <input type="time" name="check_in" form="managerTimesheetForm{{ record.id }}" class="form-control form-control-sm" value="{{ record.check_in|time:'H:i' }}">
+                              </td>
+                              <td>
+                                <input type="time" name="check_out" form="managerTimesheetForm{{ record.id }}" class="form-control form-control-sm" value="{{ record.check_out|time:'H:i' }}">
+                              </td>
+                              <td>
+                                <input type="number" name="total_hours" form="managerTimesheetForm{{ record.id }}" class="form-control form-control-sm" min="0" max="24" step="0.01" value="{{ record.total_hours }}">
+                              </td>
+                            {% else %}
+                              <td>{{ record.check_in|default:"-" }}</td>
+                              <td>{{ record.check_out|default:"-" }}</td>
+                              <td>{{ record.total_hours }}</td>
+                            {% endif %}
+                            <td>
+                              <span class="badge {% if record.status == 'approved' %}text-bg-success{% elif record.status == 'rejected' %}text-bg-danger{% else %}text-bg-warning{% endif %}">
+                                {{ record.get_status_display }}
+                              </span>
+                            </td>
+                            <td>
+                              <form method="post" id="managerTimesheetForm{{ record.id }}" class="d-flex gap-2">
+                                {% csrf_token %}
+                                <input type="hidden" name="timesheet_id" value="{{ record.id }}">
+                                {% if manager_timesheet_editing_id == record.id %}
+                                  <button type="submit" name="manager_timesheet_action" value="update" class="btn btn-sm btn-outline-primary">Save</button>
+                                  <a href="{% url 'dashboard' %}?menu=manager&week={{ selected_week.number }}&manager_employee={{ selected_manager_employee.id }}" class="btn btn-sm btn-outline-secondary">Cancel</a>
+                                {% else %}
+                                  <a href="{% url 'dashboard' %}?menu=manager&week={{ selected_week.number }}&manager_employee={{ selected_manager_employee.id }}&manager_ts_edit={{ record.id }}" class="btn btn-sm btn-outline-primary">Edit</a>
+                                {% endif %}
+                                <button type="submit" name="manager_timesheet_action" value="delete" class="btn btn-sm btn-outline-danger">Delete</button>
+                              </form>
+                            </td>
+                            <td>
+                              <div class="d-flex gap-2">
+                                <button type="submit" name="manager_timesheet_action" value="approved" form="managerTimesheetForm{{ record.id }}" class="btn btn-sm btn-success">Approve</button>
+                                <button type="submit" name="manager_timesheet_action" value="rejected" form="managerTimesheetForm{{ record.id }}" class="btn btn-sm btn-outline-danger">Reject</button>
+                              </div>
+                            </td>
+                          </tr>
+                        {% empty %}
+                          <tr>
+                            <td colspan="7" class="text-muted">No timesheet records found for this employee and week.</td>
+                          </tr>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <h3 class="h6 mt-2 mb-2">Leave Requests</h3>
+                  <div class="table-responsive border rounded-2">
+                    <table class="table table-bordered table-hover align-middle mb-0">
+                      <thead class="table-light">
+                        <tr>
+                          <th scope="col">Leave From</th>
+                          <th scope="col">Leave To</th>
+                          <th scope="col">Leave Type</th>
+                          <th scope="col">Duration</th>
+                          <th scope="col">Reason</th>
+                          <th scope="col">Status</th>
+                          <th scope="col">Remarks</th>
+                          <th scope="col">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {% for leave in manager_employee_leave_requests %}
+                          <tr>
+                            <td>{{ leave.leave_date }}</td>
+                            <td>{{ leave.leave_to_date|default:leave.leave_date }}</td>
+                            <td>{{ leave.get_leave_type_display }}</td>
+                            <td>{{ leave.leave_duration }}</td>
+                            <td>{{ leave.leave_reason }}</td>
+                            <td><span class="badge text-bg-warning">{{ leave.get_status_display }}</span></td>
+                            <td>
+                              <input type="text" name="manager_remarks" form="managerLeaveForm{{ leave.id }}" class="form-control form-control-sm" placeholder="Manager remarks">
+                            </td>
+                            <td>
+                              <form method="post" id="managerLeaveForm{{ leave.id }}" class="d-flex gap-2">
+                                {% csrf_token %}
+                                <input type="hidden" name="leave_request_id" value="{{ leave.id }}">
+                                <button type="submit" name="manager_leave_action" value="approve" class="btn btn-sm btn-success">Approve</button>
+                                <button type="submit" name="manager_leave_action" value="reject" class="btn btn-sm btn-outline-danger">Reject</button>
+                              </form>
+                            </td>
+                          </tr>
+                        {% empty %}
+                          <tr>
+                            <td colspan="8" class="text-muted">No leave requests pending manager approval for {{ selected_week.name }}.</td>
+                          </tr>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+                  </div>
+                {% else %}
+                  <div class="border rounded-2 p-3 text-muted">Click View for an employee to see timesheet and leave details.</div>
+                {% endif %}
+
+              </div>
+            {% elif selected_menu == 'hr' %}
+              <div class="border rounded-2 flex-grow-1 p-3 d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                  <h1 class="h5 mb-0">HR Leave Approval</h1>
+                </div>
+
+                {% if messages %}
+                  {% for message in messages %}
+                    <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %} py-2 fade show auto-dismiss-alert" role="alert">{{ message }}</div>
+                  {% endfor %}
+                {% endif %}
+
+                {% if work_weeks %}
+                  <nav class="border rounded-2 p-2 mb-3" aria-label="HR leave work week navigation">
+                    <div class="d-flex align-items-center gap-2">
+                      <button class="btn btn-outline-dark btn-sm flex-shrink-0" type="button" id="hrLeaveWeekScrollBack" aria-label="Previous weeks">
+                        &lsaquo;
+                      </button>
+                      <div class="overflow-hidden flex-grow-1">
+                        <div class="d-flex flex-nowrap gap-2" id="hrLeaveWorkWeekList">
+                          {% for week in work_weeks %}
+                            <a href="{% url 'dashboard' %}?menu=hr&week={{ week.number }}" class="btn btn-sm flex-shrink-0 {% if selected_week.id == week.id %}btn-primary{% elif current_week_number == week.number %}btn-outline-primary{% else %}btn-outline-dark{% endif %}">
+                              {{ week.name }}
+                            </a>
+                          {% endfor %}
+                        </div>
+                      </div>
+                      <button class="btn btn-outline-dark btn-sm flex-shrink-0" type="button" id="hrLeaveWeekScrollForward" aria-label="Next weeks">
+                        &rsaquo;
+                      </button>
+                    </div>
+                  </nav>
+                {% endif %}
+
+                <div class="table-responsive border rounded-2">
+                  <table class="table table-bordered table-hover align-middle mb-0">
+                    <thead class="table-light">
+                      <tr>
+                        <th scope="col">Employee</th>
+                        <th scope="col">Leave From</th>
+                        <th scope="col">Leave To</th>
+                        <th scope="col">Leave Type</th>
+                        <th scope="col">Duration</th>
+                        <th scope="col">Reason</th>
+                        <th scope="col">Manager</th>
+                        <th scope="col">Manager Remarks</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">HR Remarks</th>
+                        <th scope="col">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for leave in hr_leave_requests %}
+                        <tr>
+                          <td>{{ leave.user.employee_name|default:leave.user.username }}</td>
+                          <td>{{ leave.leave_date }}</td>
+                          <td>{{ leave.leave_to_date|default:leave.leave_date }}</td>
+                          <td>{{ leave.get_leave_type_display }}</td>
+                          <td>{{ leave.leave_duration }}</td>
+                          <td>{{ leave.leave_reason }}</td>
+                          <td>{{ leave.manager_approved_by.employee_name|default:leave.manager_approved_by.username }}</td>
+                          <td>{{ leave.manager_remarks|default:"-" }}</td>
+                          <td><span class="badge text-bg-info">{{ leave.get_status_display }}</span></td>
+                          <td>
+                            <input type="text" name="hr_remarks" form="hrLeaveForm{{ leave.id }}" class="form-control form-control-sm" placeholder="HR remarks">
+                          </td>
+                          <td>
+                            <form method="post" id="hrLeaveForm{{ leave.id }}" class="d-flex gap-2">
+                              {% csrf_token %}
+                              <input type="hidden" name="leave_request_id" value="{{ leave.id }}">
+                              <button type="submit" name="hr_leave_action" value="approve" class="btn btn-sm btn-success">Approve</button>
+                              <button type="submit" name="hr_leave_action" value="reject" class="btn btn-sm btn-outline-danger">Reject</button>
+                            </form>
+                          </td>
+                        </tr>
+                      {% empty %}
+                        <tr>
+                          <td colspan="11" class="text-muted">No leave requests pending HR approval for {{ selected_week.name }}.</td>
+                        </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+
+              </div>
+            {% elif selected_menu == 'admin' %}
+              <div class="border rounded-2 flex-grow-1 p-3 overflow-hidden d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                  <h1 class="h5 mb-0">Admin Coordinator Mapping</h1>
+                  <span class="badge text-bg-primary">Task Assignment</span>
+                </div>
+
+                {% if messages %}
+                  {% for message in messages %}
+                    <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %} py-2 fade show auto-dismiss-alert" role="alert">{{ message }}</div>
+                  {% endfor %}
+                {% endif %}
+
+                <div class="border rounded-2 p-3 mb-3">
+                  <h2 class="h6 mb-3">Biometric CSV Upload</h2>
+                  <form method="post" enctype="multipart/form-data" class="row g-3">
+                    {% csrf_token %}
+                    <input type="hidden" name="upload_biometric_csv" value="1">
+                    <div class="col-12 col-md-8">
+                      <label for="biometricCsv" class="form-label">Biometric File</label>
+                      <input type="file" id="biometricCsv" name="biometric_csv" class="form-control" accept=".csv,.xls,.xlsx" required>
+                    </div>
+                    <div class="col-12 col-md-4 d-flex align-items-end">
+                      <button type="submit" class="btn btn-success w-100">Upload CSV</button>
+                    </div>
+                  </form>
+
+                  <div class="table-responsive mt-3">
+                    <table class="table table-bordered table-hover align-middle mb-0">
+                      <thead class="table-light">
+                        <tr>
+                          <th scope="col">File</th>
+                          <th scope="col">Uploaded By</th>
+                          <th scope="col">Uploaded At</th>
+                          <th scope="col">Imported Records</th>
+                          <th scope="col">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {% for import_batch in biometric_imports %}
+                          <tr>
+                            <td>{{ import_batch.original_filename }}</td>
+                            <td>{{ import_batch.uploaded_by.employee_name|default:import_batch.uploaded_by.username }}</td>
+                            <td>{{ import_batch.uploaded_at }}</td>
+                            <td>{{ import_batch.imported_count }}</td>
+                            <td>
+                              <form method="post" onsubmit="return confirm('Delete this biometric file and imported records?');">
+                                {% csrf_token %}
+                                <input type="hidden" name="delete_biometric_import" value="1">
+                                <input type="hidden" name="import_batch_id" value="{{ import_batch.id }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                              </form>
+                            </td>
+                          </tr>
+                        {% empty %}
+                          <tr>
+                            <td colspan="5" class="text-muted">No biometric CSV imports yet.</td>
+                          </tr>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <form method="post" class="row g-3 mb-3">
+                  {% csrf_token %}
+                  <input type="hidden" name="save_coordinator_mapping" value="1">
+                  {% if editing_assignment %}
+                    <input type="hidden" name="mapping_id" value="{{ editing_assignment.id }}">
+                  {% endif %}
+
+                  <div class="col-12 col-md-6 col-xl-4">
+                    <label for="adminDomainSelect" class="form-label">Domain</label>
+                    <select name="admin_domain" id="adminDomainSelect" class="form-select" required>
+                      <option value="">---------</option>
+                      {% for domain in admin_domains %}
+                        <option value="{{ domain.id }}" {% if editing_assignment.domain_id == domain.id %}selected{% endif %}>{{ domain.name }}</option>
+                      {% endfor %}
+                    </select>
+                  </div>
+
+                  <div class="col-12 col-md-6 col-xl-4">
+                    <label for="adminTaskSelect" class="form-label">Task</label>
+                    <select name="admin_task" id="adminTaskSelect" class="form-select" required>
+                      <option value="">---------</option>
+                      {% for task in admin_tasks %}
+                        <option value="{{ task.id }}" {% if editing_assignment.task_id == task.id %}selected{% endif %}>{{ task.name }}</option>
+                      {% endfor %}
+                    </select>
+                  </div>
+
+                  <div class="col-12 col-md-6 col-xl-4">
+                    <label for="adminCoordinatorSelect" class="form-label">Coordinator</label>
+                    <select name="admin_coordinator" id="adminCoordinatorSelect" class="form-select" required>
+                      <option value="">---------</option>
+                      {% for coordinator in coordinators %}
+                        <option value="{{ coordinator.id }}" {% if editing_assignment.coordinator_id == coordinator.id %}selected{% endif %}>
+                          {{ coordinator.employee_name|default:coordinator.username }} - {{ coordinator.email|default:coordinator.username }}
+                        </option>
+                      {% endfor %}
+                    </select>
+                  </div>
+
+                  <div class="col-12">
+                    <button type="submit" class="btn btn-primary">
+                      {% if editing_assignment %}Update Mapping{% else %}Save Mapping{% endif %}
+                    </button>
+                    {% if editing_assignment %}
+                      <a href="{% url 'dashboard' %}?menu=admin" class="btn btn-outline-secondary ms-2">Cancel</a>
+                    {% endif %}
+                  </div>
+                </form>
+
+                <div class="table-responsive flex-grow-1 overflow-auto">
+                  <table class="table table-bordered table-hover align-middle mb-0">
+                    <thead class="table-light">
+                      <tr>
+                        <th scope="col">Domain</th>
+                        <th scope="col">Task</th>
+                        <th scope="col">Assigned Coordinator Name</th>
+                        <th scope="col">Coordinator Email</th>
+                        <th scope="col">Edit Mapping</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for assignment in admin_assignments %}
+                        <tr>
+                          <td>{{ assignment.domain.name }}</td>
+                          <td>{{ assignment.task.name }}</td>
+                          <td>{{ assignment.coordinator.employee_name|default:assignment.coordinator.username }}</td>
+                          <td>{{ assignment.coordinator.email|default:assignment.coordinator.username }}</td>
+                          <td>
+                            <a href="{% url 'dashboard' %}?menu=admin&mapping={{ assignment.id }}" class="btn btn-sm btn-outline-primary">Edit Mapping</a>
+                          </td>
+                        </tr>
+                      {% empty %}
+                        <tr>
+                          <td colspan="5" class="text-muted">No coordinator task mappings saved.</td>
+                        </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            {% else %}
+              <div class="border rounded-2 flex-grow-1"></div>
+            {% endif %}
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div class="modal fade" id="profilePhotoModal" tabindex="-1" aria-labelledby="profilePhotoModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="profilePhotoModalLabel">Crop Profile Photo</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <canvas id="profilePhotoCanvas" width="320" height="320" class="w-100 border rounded-2 bg-light"></canvas>
+          <label for="profilePhotoZoom" class="form-label mt-3">Zoom</label>
+          <input type="range" class="form-range" id="profilePhotoZoom" min="1" max="3" value="1" step="0.05">
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-primary" id="saveProfilePhoto">Save Photo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  {{ daily_hours_json|json_script:"dailyHoursData" }}
+  {{ weekly_hours_total|json_script:"weeklyHoursTotal" }}
+  {{ adjusted_weekly_hour_limit|json_script:"adjustedWeeklyHourLimit" }}
+  {{ editing_entry_day|json_script:"editingEntryDay" }}
+  {{ editing_entry_hours|json_script:"editingEntryHours" }}
+  <script>
+    const profileButton = document.getElementById('profilePhotoButton');
+    const profileInput = document.getElementById('profilePhotoInput');
+    const profileForm = document.getElementById('profilePhotoForm');
+    const profileData = document.getElementById('profilePhotoData');
+    const photoCanvas = document.getElementById('profilePhotoCanvas');
+    const zoomInput = document.getElementById('profilePhotoZoom');
+    const saveButton = document.getElementById('saveProfilePhoto');
+    const cropModal = new bootstrap.Modal(document.getElementById('profilePhotoModal'));
+    const context = photoCanvas.getContext('2d');
+    const image = new Image();
+
+    function drawCroppedPhoto() {
+      if (!image.src) {
+        return;
+      }
+
+      const zoom = Number(zoomInput.value);
+      const size = photoCanvas.width;
+      const baseScale = Math.max(size / image.width, size / image.height);
+      const scale = baseScale * zoom;
+      const width = image.width * scale;
+      const height = image.height * scale;
+      const x = (size - width) / 2;
+      const y = (size - height) / 2;
+
+      context.clearRect(0, 0, size, size);
+      context.drawImage(image, x, y, width, height);
+    }
+
+    profileButton.addEventListener('click', () => profileInput.click());
+
+    profileInput.addEventListener('change', () => {
+      const file = profileInput.files[0];
+      if (!file) {
+        return;
+      }
+
+      image.onload = () => {
+        zoomInput.value = 1;
+        drawCroppedPhoto();
+        cropModal.show();
+      };
+      image.src = URL.createObjectURL(file);
+    });
+
+    zoomInput.addEventListener('input', drawCroppedPhoto);
+
+    saveButton.addEventListener('click', () => {
+      profileData.value = photoCanvas.toDataURL('image/png');
+      profileForm.submit();
+    });
+
+    const workWeekList = document.getElementById('workWeekList');
+    const weekScrollBack = document.getElementById('weekScrollBack');
+    const weekScrollForward = document.getElementById('weekScrollForward');
+
+    function centerActiveWeek(list) {
+      if (!list) {
+        return;
+      }
+
+      const activeButton = list.querySelector('.btn-primary');
+      const viewport = list.parentElement;
+      if (!activeButton || !viewport) {
+        return;
+      }
+
+      const left = activeButton.offsetLeft - (viewport.clientWidth / 2) + (activeButton.clientWidth / 2);
+      viewport.scrollTo({ left: Math.max(left, 0), behavior: 'smooth' });
+    }
+
+    if (workWeekList && weekScrollBack && weekScrollForward) {
+      centerActiveWeek(workWeekList);
+
+      weekScrollBack.addEventListener('click', () => {
+        workWeekList.parentElement.scrollBy({ left: -360, behavior: 'smooth' });
+      });
+
+      weekScrollForward.addEventListener('click', () => {
+        workWeekList.parentElement.scrollBy({ left: 360, behavior: 'smooth' });
+      });
+    }
+
+    const coordinatorWorkWeekList = document.getElementById('coordinatorWorkWeekList');
+    const coordinatorWeekScrollBack = document.getElementById('coordinatorWeekScrollBack');
+    const coordinatorWeekScrollForward = document.getElementById('coordinatorWeekScrollForward');
+
+    if (coordinatorWorkWeekList && coordinatorWeekScrollBack && coordinatorWeekScrollForward) {
+      centerActiveWeek(coordinatorWorkWeekList);
+
+      coordinatorWeekScrollBack.addEventListener('click', () => {
+        coordinatorWorkWeekList.parentElement.scrollBy({ left: -360, behavior: 'smooth' });
+      });
+
+      coordinatorWeekScrollForward.addEventListener('click', () => {
+        coordinatorWorkWeekList.parentElement.scrollBy({ left: 360, behavior: 'smooth' });
+      });
+    }
+
+    const timesheetWorkWeekList = document.getElementById('timesheetWorkWeekList');
+    const timesheetWeekScrollBack = document.getElementById('timesheetWeekScrollBack');
+    const timesheetWeekScrollForward = document.getElementById('timesheetWeekScrollForward');
+
+    if (timesheetWorkWeekList && timesheetWeekScrollBack && timesheetWeekScrollForward) {
+      centerActiveWeek(timesheetWorkWeekList);
+
+      timesheetWeekScrollBack.addEventListener('click', () => {
+        timesheetWorkWeekList.parentElement.scrollBy({ left: -360, behavior: 'smooth' });
+      });
+
+      timesheetWeekScrollForward.addEventListener('click', () => {
+        timesheetWorkWeekList.parentElement.scrollBy({ left: 360, behavior: 'smooth' });
+      });
+    }
+
+    const leaveWorkWeekList = document.getElementById('leaveWorkWeekList');
+    const leaveWeekScrollBack = document.getElementById('leaveWeekScrollBack');
+    const leaveWeekScrollForward = document.getElementById('leaveWeekScrollForward');
+
+    if (leaveWorkWeekList && leaveWeekScrollBack && leaveWeekScrollForward) {
+      centerActiveWeek(leaveWorkWeekList);
+
+      leaveWeekScrollBack.addEventListener('click', () => {
+        leaveWorkWeekList.parentElement.scrollBy({ left: -360, behavior: 'smooth' });
+      });
+
+      leaveWeekScrollForward.addEventListener('click', () => {
+        leaveWorkWeekList.parentElement.scrollBy({ left: 360, behavior: 'smooth' });
+      });
+    }
+
+    const managerLeaveWorkWeekList = document.getElementById('managerLeaveWorkWeekList');
+    const managerLeaveWeekScrollBack = document.getElementById('managerLeaveWeekScrollBack');
+    const managerLeaveWeekScrollForward = document.getElementById('managerLeaveWeekScrollForward');
+
+    if (managerLeaveWorkWeekList && managerLeaveWeekScrollBack && managerLeaveWeekScrollForward) {
+      centerActiveWeek(managerLeaveWorkWeekList);
+
+      managerLeaveWeekScrollBack.addEventListener('click', () => {
+        managerLeaveWorkWeekList.parentElement.scrollBy({ left: -360, behavior: 'smooth' });
+      });
+
+      managerLeaveWeekScrollForward.addEventListener('click', () => {
+        managerLeaveWorkWeekList.parentElement.scrollBy({ left: 360, behavior: 'smooth' });
+      });
+    }
+
+    const hrLeaveWorkWeekList = document.getElementById('hrLeaveWorkWeekList');
+    const hrLeaveWeekScrollBack = document.getElementById('hrLeaveWeekScrollBack');
+    const hrLeaveWeekScrollForward = document.getElementById('hrLeaveWeekScrollForward');
+
+    if (hrLeaveWorkWeekList && hrLeaveWeekScrollBack && hrLeaveWeekScrollForward) {
+      centerActiveWeek(hrLeaveWorkWeekList);
+
+      hrLeaveWeekScrollBack.addEventListener('click', () => {
+        hrLeaveWorkWeekList.parentElement.scrollBy({ left: -360, behavior: 'smooth' });
+      });
+
+      hrLeaveWeekScrollForward.addEventListener('click', () => {
+        hrLeaveWorkWeekList.parentElement.scrollBy({ left: 360, behavior: 'smooth' });
+      });
+    }
+
+    const domainSelect = document.getElementById('domainSelect');
+    const taskSelect = document.getElementById('taskSelect');
+    const subtaskSelect = document.getElementById('subtaskSelect');
+
+    function replaceOptions(select, placeholder, items) {
+      select.innerHTML = '';
+      select.add(new Option(placeholder, ''));
+      items.forEach((item) => select.add(new Option(item.name, item.id)));
+    }
+
+    if (domainSelect && taskSelect && subtaskSelect) {
+      domainSelect.addEventListener('change', async () => {
+        replaceOptions(taskSelect, '---------', []);
+        replaceOptions(subtaskSelect, '---------', []);
+        if (!domainSelect.value) {
+          return;
+        }
+
+        const response = await fetch(`{% url 'projection_tasks' %}?domain_id=${domainSelect.value}`);
+        const data = await response.json();
+        replaceOptions(taskSelect, '---------', data.tasks);
+      });
+
+      taskSelect.addEventListener('change', async () => {
+        replaceOptions(subtaskSelect, '---------', []);
+        if (!taskSelect.value) {
+          return;
+        }
+
+        const response = await fetch(`{% url 'projection_subtasks' %}?task_id=${taskSelect.value}`);
+        const data = await response.json();
+        replaceOptions(subtaskSelect, '---------', data.subtasks);
+      });
+    }
+
+    const adminDomainSelect = document.getElementById('adminDomainSelect');
+    const adminTaskSelect = document.getElementById('adminTaskSelect');
+
+    if (adminDomainSelect && adminTaskSelect) {
+      adminDomainSelect.addEventListener('change', async () => {
+        replaceOptions(adminTaskSelect, '---------', []);
+        if (!adminDomainSelect.value) {
+          return;
+        }
+
+        const response = await fetch(`{% url 'projection_tasks' %}?domain_id=${adminDomainSelect.value}`);
+        const data = await response.json();
+        replaceOptions(adminTaskSelect, '---------', data.tasks);
+      });
+    }
+
+    document.querySelectorAll('.auto-dismiss-alert').forEach((alertElement) => {
+      setTimeout(() => {
+        const alert = bootstrap.Alert.getOrCreateInstance(alertElement);
+        alert.close();
+      }, 5000);
+    });
+
+    const leaveDateFrom = document.getElementById('leaveDateFrom');
+    const leaveDateTo = document.getElementById('leaveDateTo');
+    const leaveDuration = document.getElementById('leaveDuration');
+    const leaveRequestForm = document.getElementById('leaveRequestForm');
+
+    function updateLeaveDuration() {
+      if (!leaveDateFrom || !leaveDateTo || !leaveDuration || !leaveDateFrom.value || !leaveDateTo.value) {
+        return;
+      }
+
+      const fromDate = new Date(`${leaveDateFrom.value}T00:00:00`);
+      const toDate = new Date(`${leaveDateTo.value}T00:00:00`);
+      let workingDays = 0;
+      const currentDate = new Date(fromDate);
+      while (currentDate <= toDate) {
+        const day = currentDate.getDay();
+        if (day >= 1 && day <= 5) {
+          workingDays += 1;
+        }
+        currentDate.setDate(currentDate.getDate() + 1);
+      }
+      leaveDuration.value = workingDays > 0 ? workingDays : '';
+    }
+
+    if (leaveDateFrom && leaveDateTo && leaveDuration) {
+      leaveDateFrom.addEventListener('change', updateLeaveDuration);
+      leaveDateTo.addEventListener('change', updateLeaveDuration);
+
+      if (leaveRequestForm) {
+        leaveRequestForm.addEventListener('submit', (event) => {
+          updateLeaveDuration();
+          if (!leaveDuration.value) {
+            event.preventDefault();
+            leaveDateTo.setCustomValidity('Leave to date cannot be before leave from date.');
+            leaveDateTo.reportValidity();
+          } else {
+            leaveDateTo.setCustomValidity('');
+          }
+        });
+      }
+    }
+
+    const projectionTaskForm = document.getElementById('projectionTaskForm');
+    const dailyHoursError = document.getElementById('dailyHoursError');
+    const weeklyHoursError = document.getElementById('weeklyHoursError');
+    const dailyHoursData = document.getElementById('dailyHoursData');
+    const weeklyHoursData = document.getElementById('weeklyHoursTotal');
+    const adjustedWeeklyHourLimitData = document.getElementById('adjustedWeeklyHourLimit');
+    const editingDayData = document.getElementById('editingEntryDay');
+    const editingHoursData = document.getElementById('editingEntryHours');
+
+    if (projectionTaskForm && dailyHoursError && weeklyHoursError && dailyHoursData && weeklyHoursData && adjustedWeeklyHourLimitData && editingDayData && editingHoursData) {
+      const dailyHours = JSON.parse(dailyHoursData.textContent);
+      const weeklyHours = Number(JSON.parse(weeklyHoursData.textContent));
+      const adjustedWeeklyHourLimit = Number(JSON.parse(adjustedWeeklyHourLimitData.textContent));
+      const editingDay = JSON.parse(editingDayData.textContent);
+      const editingHours = Number(JSON.parse(editingHoursData.textContent));
+      const dayInput = document.getElementById('{{ projection_form.day.id_for_label }}');
+      const hoursInput = document.getElementById('{{ projection_form.hours.id_for_label }}');
+
+      projectionTaskForm.addEventListener('submit', (event) => {
+        const day = dayInput.value.trim();
+        const newHours = Number(hoursInput.value);
+        const existingHours = Number(dailyHours[day] || 0) - (day === editingDay ? editingHours : 0);
+        const existingWeeklyHours = weeklyHours - editingHours;
+
+        dailyHoursError.classList.add('d-none');
+        dailyHoursError.textContent = '';
+        weeklyHoursError.classList.add('d-none');
+        weeklyHoursError.textContent = '';
+
+        if (Number.isFinite(newHours) && existingWeeklyHours + newHours > adjustedWeeklyHourLimit) {
+          event.preventDefault();
+          weeklyHoursError.textContent = `Total working hours for this week cannot exceed ${adjustedWeeklyHourLimit} hours. Existing: ${existingWeeklyHours}, New: ${newHours}.`;
+          weeklyHoursError.classList.remove('d-none');
+        }
+
+        if (day && Number.isFinite(newHours) && existingHours + newHours > 9) {
+          event.preventDefault();
+          dailyHoursError.textContent = `Total working hours for ${day} cannot exceed 9 hours. Existing: ${existingHours}, New: ${newHours}.`;
+          dailyHoursError.classList.remove('d-none');
+        }
+      });
+    }
+  </script>
+</body>
+</html>
